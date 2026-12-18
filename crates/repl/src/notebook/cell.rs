@@ -383,6 +383,14 @@ pub trait RunnableCell: RenderableCell {
     fn run(&mut self, window: &mut Window, cx: &mut Context<Self>) -> ();
 }
 
+/// Splits a cell's source into the lines stored in an `.ipynb` file. Like
+/// Jupyter, every line keeps its own line ending and none is added to the
+/// last one, so that joining the lines back (as loading does) gives the
+/// original source.
+fn source_to_lines(source: &str) -> Vec<String> {
+    source.split_inclusive('\n').map(str::to_string).collect()
+}
+
 /// Creates a cell's buffer along with a task that keeps its injections resolved.
 /// This task is subscribed to `LanguageRegistry`'s changes, so that the cell is re-parsed
 /// whenever loaded languages change. This is a simpler version of what
@@ -524,7 +532,7 @@ impl MarkdownCell {
 
     pub fn to_nbformat_cell(&self, cx: &App) -> nbformat::v4::Cell {
         let source = self.current_source(cx);
-        let source_lines: Vec<String> = source.lines().map(|l| format!("{}\n", l)).collect();
+        let source_lines = source_to_lines(&source);
 
         nbformat::v4::Cell::Markdown {
             id: self.id.clone(),
@@ -814,7 +822,7 @@ impl CodeCell {
 
     pub fn to_nbformat_cell(&self, cx: &App) -> nbformat::v4::Cell {
         let source = self.current_source(cx);
-        let source_lines: Vec<String> = source.lines().map(|l| format!("{}\n", l)).collect();
+        let source_lines = source_to_lines(&source);
 
         let outputs = self.outputs_to_nbformat(cx);
 
@@ -1283,7 +1291,7 @@ pub struct RawCell {
 
 impl RawCell {
     pub fn to_nbformat_cell(&self) -> nbformat::v4::Cell {
-        let source_lines: Vec<String> = self.source.lines().map(|l| format!("{}\n", l)).collect();
+        let source_lines = source_to_lines(&self.source);
 
         nbformat::v4::Cell::Raw {
             id: self.id.clone(),
@@ -1550,5 +1558,15 @@ mod tests {
         cell.read_with(cx, |cell, cx| {
             assert_layer_languages(&cell.editor, &["Markdown", "Markdown-Inline"], cx)
         });
+    }
+
+    #[test]
+    fn test_source_to_lines_matches_jupyter() {
+        assert_eq!(source_to_lines(""), Vec::<String>::new());
+        assert_eq!(source_to_lines("print('ciao')"), vec!["print('ciao')"]);
+        assert_eq!(source_to_lines("a\nb"), vec!["a\n", "b"]);
+        assert_eq!(source_to_lines("a\nb\n"), vec!["a\n", "b\n"]);
+        assert_eq!(source_to_lines("a\n\nb"), vec!["a\n", "\n", "b"]);
+        assert_eq!(source_to_lines("a\r\nb"), vec!["a\r\n", "b"]);
     }
 }
